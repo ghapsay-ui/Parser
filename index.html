@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DFA / NFA Interactive Simulator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/vis-network/10.0.2/dist/vis-network.min.css"
+  />
+  <script
+    src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/10.0.2/standalone/umd/vis-network.min.js"
+  ></script>
+  <style>
+    :root {
+      --bg: #f3f3f3;
+      --bg-panel: #ffffff;
+      --bg-input: #ffffff;
+      --bg-log: #fafafa;
+      --border: #d0d0d0;
+      --accent: #007acc;
+      --accent-soft: #e5f3ff;
+      --text: #1e1e1e;
+      --text-muted: #666666;
+      --error: #c62828;
+      --success: #2e7d32;
+      --warning: #c77800;
+      --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; width: 100%;
+      background: var(--bg); color: var(--text); font-family: var(--font);
+      overflow: hidden;
+    }
+    body { display: flex; flex-direction: column; }
+    header {
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--border);
+      background: #ffffff;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { margin: 0; font-size: 16px; font-weight: 500; color: var(--accent); }
+    header .subtitle { font-size: 12px; color: var(--text-muted); }
+
+    #app {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 420px minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr);
+      grid-template-areas:
+        "controls graph"
+        "log     graph";
+      gap: 6px;
+      padding: 6px;
+      height: calc(100vh - 44px);
+    }
+    #controlsPanel { grid-area: controls; }
+    #graphPanel { grid-area: graph; }
+    #logPanel { grid-area: log; }
+
+    .panel {
+      border: 1px solid var(--border);
+      background: var(--bg-panel);
+      border-radius: 4px;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .panel-header {
+      padding: 6px 10px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px; font-weight: 500;
+      color: var(--text-muted); background: #f7f7f7;
+    }
+    .panel-body { padding: 10px; overflow: auto; }
+
+    label {
+      display: block; font-size: 12px; margin-bottom: 4px; color: var(--text-muted);
+    }
+    input[type="text"], textarea, select {
+      width: 100%; background: var(--bg-input);
+      border: 1px solid var(--border); border-radius: 3px;
+      padding: 4px 6px; font-size: 13px; color: var(--text); outline: none;
+    }
+    input[type="text"]:focus, textarea:focus, select:focus {
+      border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft);
+    }
+    textarea {
+      resize: vertical; min-height: 70px; max-height: 180px;
+      font-family: "JetBrains Mono","Fira Code",Consolas,monospace;
+      font-size: 12px; line-height: 1.4;
+    }
+    .field { margin-bottom: 8px; }
+
+    .radio-group {
+      display: flex; gap: 10px; font-size: 12px;
+      margin-bottom: 6px; color: var(--text-muted);
+    }
+    .radio-group label { display: flex; align-items: center; gap: 4px; margin: 0; }
+
+    button {
+      background: var(--accent); border: 1px solid var(--accent);
+      color: #ffffff; padding: 4px 10px; border-radius: 3px;
+      font-size: 12px; cursor: pointer;
+      transition: background 0.1s ease, border-color 0.1s ease, transform 0.05s ease;
+    }
+    button:hover { background: #005a9e; }
+    button:active { transform: translateY(1px); }
+    button.secondary {
+      background: #ffffff; border-color: var(--border); color: var(--text-muted);
+    }
+    button.secondary:hover { border-color: var(--accent); color: var(--accent); }
+    .button-row { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+
+    .input-row {
+      display: grid; grid-template-columns: 1fr 1fr;
+      gap: 6px; align-items: center; margin-bottom: 4px;
+    }
+
+    .section-header {
+      font-size: 11px; text-transform: uppercase;
+      letter-spacing: 0.08em; color: var(--text-muted);
+      margin: 6px 0 4px; border-bottom: 1px solid var(--border); padding-bottom: 2px;
+    }
+    .help-text { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+    .badge {
+      display: inline-block; padding: 1px 4px; border-radius: 3px; font-size: 10px;
+      background: var(--accent-soft); color: var(--accent); margin-left: 4px;
+    }
+
+    #graphPanel .panel-body {
+      padding: 6px; display: flex; justify-content: center; align-items: center;
+      overflow: hidden;
+    }
+    #network {
+      width: 100%; max-width: 900px; height: 390px;
+      border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+    }
+
+    #logPanel .panel-body { padding: 8px; overflow: hidden; }
+    #logOutput {
+      background: var(--bg-log); border-radius: 3px; border: 1px solid var(--border);
+      padding: 6px 8px; font-family: "JetBrains Mono","Fira Code",Consolas,monospace;
+      font-size: 11px; line-height: 1.3; height: 100%; width: 100%;
+      overflow-y: auto; white-space: pre-wrap;
+    }
+    .log-line { margin-bottom: 2px; }
+    .log-line.info { color: var(--text); }
+    .log-line.error { color: var(--error); }
+    .log-line.success { color: var(--success); }
+    .log-line.warning { color: var(--warning); }
+
+    @media (max-width:1024px){
+      #app {
+        grid-template-columns:1fr;
+        grid-template-rows:auto 330px minmax(0,1fr);
+        grid-template-areas:"controls" "graph" "log";
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>DFA / NFA Interactive Simulator</h1>
+      <div class="subtitle">Finite Automata · In-Browser · Vis.js</div>
+    </div>
+  </header>
+
+  <div id="app">
+    <div class="panel" id="controlsPanel">
+      <div class="panel-header">Definition & Simulation</div>
+      <div class="panel-body">
+        <div class="field">
+          <label for="statesInput">States (comma-separated)</label>
+          <input id="statesInput" type="text" placeholder="e.g., q0,q1,q2" />
+        </div>
+        <div class="field">
+          <label for="alphabetInput">Alphabet (comma-separated)</label>
+          <input id="alphabetInput" type="text" placeholder="e.g., a,b" />
+        </div>
+        <div class="field input-row">
+          <div>
+            <label for="startStateInput">Start state</label>
+            <input id="startStateInput" type="text" placeholder="e.g., q0" />
+          </div>
+          <div>
+            <label for="finalStatesInput">Final states</label>
+            <input id="finalStatesInput" type="text" placeholder="e.g., q1,q2" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="transitionInput">Transitions (one per line)</label>
+          <textarea id="transitionInput"
+            placeholder="Format: current,input,next&#10;e.g., q0,a,q1&#10;Use 'epsilon' or '_' for ε-moves"></textarea>
+          <div class="help-text">
+            Self-loop example: <code>q0,a,q0</code> or <code>q0,1,q0</code>
+          </div>
+        </div>
+        <div class="field">
+          <div class="section-header">Type</div>
+          <div class="radio-group">
+            <label><input type="radio" name="faType" value="dfa" checked /> DFA</label>
+            <label><input type="radio" name="faType" value="nfa" /> NFA</label>
+          </div>
+        </div>
+        <div class="field">
+          <div class="section-header">Actions</div>
+          <div class="button-row">
+            <button id="buildBtn">Build &amp; Draw</button>
+            <button id="clearBtn" class="secondary">Clear</button>
+          </div>
+        </div>
+        <div class="field">
+          <div class="section-header">Simulation</div>
+          <div class="input-row">
+            <div>
+              <label for="inputString">Input string<span class="badge">Σ*</span></label>
+              <input id="inputString" type="text" placeholder="e.g., abba" />
+            </div>
+            <div>
+              <label>&nbsp;</label>
+              <div class="button-row">
+                <button id="runBtn">Run</button>
+                <button id="stepBtn" class="secondary">Step-through</button>
+              </div>
+            </div>
+          </div>
+          <div class="button-row">
+            <button id="nextStepBtn" class="secondary">Next Step</button>
+            <button id="resetStepBtn" class="secondary">Reset Steps</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" id="graphPanel">
+      <div class="panel-header">Transition Diagram</div>
+      <div class="panel-body">
+        <div id="network"></div>
+      </div>
+    </div>
+
+    <div class="panel" id="logPanel">
+      <div class="panel-header">Execution Log</div>
+      <div class="panel-body">
+        <div id="logOutput"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    class Automaton {
+      constructor(states, alphabet, transitions, startState, finalStates, hasEpsilon) {
+        this.states = new Set(states);
+        this.alphabet = new Set(alphabet);
+        this.transitions = transitions;
+        this.startState = startState;
+        this.finalStates = new Set(finalStates);
+        this.hasEpsilon = hasEpsilon;
+      }
+      _key(state, symbol) { return state + "||" + symbol; }
+
+      epsilonClosure(stateSet) {
+        const stack = [];
+        const closure = new Set();
+        for (const s of stateSet) { stack.push(s); closure.add(s); }
+        while (stack.length > 0) {
+          const s = stack.pop();
+          const key = this._key(s, "epsilon");
+          const epsTargets = this.transitions.get(key) || new Set();
+          for (const t of epsTargets) {
+            if (!closure.has(t)) { closure.add(t); stack.push(t); }
+          }
+        }
+        return closure;
+      }
+
+      step(currentStates, symbol, isNFA) {
+        const nextStates = new Set();
+        if (!isNFA) {
+          const [only] = currentStates;
+          const key = this._key(only, symbol);
+          const targets = this.transitions.get(key) || new Set();
+          for (const t of targets) nextStates.add(t);
+          return nextStates;
+        }
+        for (const s of currentStates) {
+          const key = this._key(s, symbol);
+          const targets = this.transitions.get(key) || new Set();
+          for (const t of targets) nextStates.add(t);
+        }
+        if (this.hasEpsilon && nextStates.size > 0) {
+          return this.epsilonClosure(nextStates);
+        }
+        return nextStates;
+      }
+
+      simulate(inputString, isNFA) {
+        const logs = [];
+        const history = [];
+
+        if (!isNFA) {
+          let current = this.startState;
+          logs.push(`Start at state: ${current}`);
+          history.push({ step: 0, symbol: null, currentStates: new Set([current]), nextStates: new Set([current]) });
+
+          for (let i = 0; i < inputString.length; i++) {
+            const sym = inputString[i];
+            if (!this.alphabet.has(sym)) {
+              logs.push(`Error: symbol '${sym}' not in alphabet.`);
+              return { accepted: false, logs, history };
+            }
+            const key = this._key(current, sym);
+            const targets = this.transitions.get(key) || new Set();
+            if (targets.size === 0) {
+              logs.push(`No transition defined from state ${current} on symbol '${sym}'. Reject.`);
+              history.push({ step: i + 1, symbol: sym, currentStates: new Set([current]), nextStates: new Set() });
+              return { accepted: false, logs, history };
+            }
+            const arr = Array.from(targets);
+            const next = arr[0];
+            if (arr.length > 1) {
+              logs.push(`Non-determinism detected in DFA mode at state ${current} on symbol '${sym}'.`);
+            }
+            logs.push(`On symbol '${sym}', move from ${current} to ${next}.`);
+            history.push({ step: i + 1, symbol: sym, currentStates: new Set([current]), nextStates: new Set([next]) });
+            current = next;
+          }
+          const accepted = this.finalStates.has(current);
+          logs.push(
+            accepted
+              ? `String accepted. Final state ${current} is accepting.`
+              : `String rejected. Final state ${current} is not accepting.`
+          );
+          return { accepted, logs, history };
+        } else {
+          let currentStates = new Set([this.startState]);
+          if (this.hasEpsilon) currentStates = this.epsilonClosure(currentStates);
+          logs.push(`Start epsilon-closure: {${Array.from(currentStates).sort().join(", ")}}`);
+          history.push({ step: 0, symbol: null, currentStates: new Set(currentStates), nextStates: new Set(currentStates) });
+
+          for (let i = 0; i < inputString.length; i++) {
+            const sym = inputString[i];
+            if (!this.alphabet.has(sym)) {
+              logs.push(`Error: symbol '${sym}' not in alphabet.`);
+              return { accepted: false, logs, history };
+            }
+            const nextStates = new Set();
+            for (const s of currentStates) {
+              const key = this._key(s, sym);
+              const targets = this.transitions.get(key) || new Set();
+              if (targets.size > 0) {
+                logs.push(`From ${s} on '${sym}' -> {${Array.from(targets).sort().join(", ")}}`);
+              }
+              for (const t of targets) nextStates.add(t);
+            }
+            if (this.hasEpsilon && nextStates.size > 0) {
+              const closure = this.epsilonClosure(nextStates);
+              logs.push(`Epsilon-closure after '${sym}': {${Array.from(closure).sort().join(", ")}}`);
+              history.push({ step: i + 1, symbol: sym, currentStates: new Set(currentStates), nextStates: new Set(closure) });
+              currentStates = closure;
+            } else {
+              history.push({ step: i + 1, symbol: sym, currentStates: new Set(currentStates), nextStates: new Set(nextStates) });
+              currentStates = nextStates;
+            }
+            if (currentStates.size === 0) {
+              logs.push(`No reachable states after processing symbol '${sym}'. Reject.`);
+              break;
+            }
+          }
+          let accepted = false;
+          for (const s of currentStates) if (this.finalStates.has(s)) { accepted = true; break; }
+          logs.push(
+            accepted
+              ? `String accepted. Current states {${Array.from(currentStates).sort().join(", ")}} intersect accepting states {${Array.from(this.finalStates).sort().join(", ")}}.`
+              : `String rejected. Current states {${Array.from(currentStates).sort().join(", ")}} do not intersect accepting states {${Array.from(this.finalStates).sort().join(", ")}}.`
+          );
+          return { accepted, logs, history };
+        }
+      }
+    }
+
+    const statesInput = document.getElementById("statesInput");
+    const alphabetInput = document.getElementById("alphabetInput");
+    const startStateInput = document.getElementById("startStateInput");
+    const finalStatesInput = document.getElementById("finalStatesInput");
+    const transitionInput = document.getElementById("transitionInput");
+    const inputString = document.getElementById("inputString");
+
+    const buildBtn = document.getElementById("buildBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const runBtn = document.getElementById("runBtn");
+    const stepBtn = document.getElementById("stepBtn");
+    const nextStepBtn = document.getElementById("nextStepBtn");
+    const resetStepBtn = document.getElementById("resetStepBtn");
+    const logOutput = document.getElementById("logOutput");
+
+    let currentAutomaton = null;
+    let currentIsNFA = false;
+    let visNetwork = null;
+    let visNodes = null;
+    let visEdges = null;
+    let stepHistory = [];
+    let stepIndex = 0;
+    let stepAccepted = false;
+
+    function getSelectedType() {
+      const radios = document.querySelectorAll('input[name="faType"]');
+      for (const r of radios) if (r.checked) return r.value;
+      return "dfa";
+    }
+    function logLine(text, level="info"){
+      const div=document.createElement("div");
+      div.className=`log-line ${level}`;
+      div.textContent=text;
+      logOutput.appendChild(div);
+      logOutput.scrollTop=logOutput.scrollHeight;
+    }
+    function clearLog(){ logOutput.innerHTML=""; }
+    function parseList(str){
+      return str.split(",").map(s=>s.trim()).filter(s=>s.length>0);
+    }
+
+    function buildAutomatonFromInputs(){
+      clearLog();
+      const states=parseList(statesInput.value);
+      const alphabet=parseList(alphabetInput.value);
+      const startState=startStateInput.value.trim();
+      const finals=parseList(finalStatesInput.value);
+      const type=getSelectedType();
+      const isNFA=type==="nfa";
+
+      if(!startState){ alert("Start state is required."); logLine("Start state is required.","error"); return null; }
+      if(!states.includes(startState)){ alert("Start state must be one of the defined states."); logLine("Start state must be one of the defined states.","error"); return null; }
+
+      const transitions=new Map();
+      let hasEpsilon=false;
+      const lines=transitionInput.value.split(/\r?\n/);
+      for(const rawLine of lines){
+        const line=rawLine.trim();
+        if(!line) continue;
+        const parts=line.split(",").map(p=>p.trim());
+        if(parts.length!==3){
+          const msg=`Invalid transition line: "${line}". Use format current,input,next.`; alert(msg); logLine(msg,"error"); return null;
+        }
+        let[from,symbol,to]=parts;
+        if(!states.includes(from)||!states.includes(to)){
+          const msg=`Transition uses unknown state in line: "${line}".`; alert(msg); logLine(msg,"error"); return null;
+        }
+        if(symbol==="epsilon"||symbol==="_"){ symbol="epsilon"; hasEpsilon=true; }
+        else if(!alphabet.includes(symbol)){
+          const msg=`Symbol "${symbol}" in line "${line}" not in alphabet.`; alert(msg); logLine(msg,"error"); return null;
+        }
+        const key=from+"||"+symbol;
+        if(!transitions.has(key)) transitions.set(key,new Set());
+        transitions.get(key).add(to);
+      }
+
+      currentIsNFA=isNFA;
+      const automaton=new Automaton(states,alphabet,transitions,startState,finals,hasEpsilon);
+      logLine(`Built ${isNFA?"NFA":"DFA"} with ${states.length} state(s), alphabet {${alphabet.join(", ")}}.`);
+      return automaton;
+    }
+
+    function buildVisGraph(automaton){
+      const container=document.getElementById("network");
+      if(!visNodes){ visNodes=new vis.DataSet(); visEdges=new vis.DataSet(); }
+      else{ visNodes.clear(); visEdges.clear(); }
+
+      const nodesToAdd=[];
+      for(const s of automaton.states){
+        const isFinal=automaton.finalStates.has(s);
+        nodesToAdd.push({
+          id:s,
+          label:s,
+          shape:"circle",
+          borderWidth:isFinal?3:1,
+          borderWidthSelected:isFinal?4:2,
+          color:{
+            background:isFinal?"#e5f3ff":"#ffffff",
+            border:isFinal?"#007acc":"#666666",
+            highlight:{background:"#e5f3ff",border:"#007acc"}
+          },
+          font:{color:"#1e1e1e"}
+        });
+      }
+      visNodes.add(nodesToAdd);
+
+      const edgeMap=new Map();
+      for(const [key,targets] of automaton.transitions.entries()){
+        const[from,symbol]=key.split("||");
+        for(const to of targets){
+          const ekey=from+"||"+to;
+          const labelSet=edgeMap.get(ekey)||new Set();
+          const disp=symbol==="epsilon"?"ε":symbol;
+          labelSet.add(disp);
+          edgeMap.set(ekey,labelSet);
+        }
+      }
+      const edgesToAdd=[];
+      for(const[ekey,labelSet] of edgeMap.entries()){
+        const[from,to]=ekey.split("||");
+        edgesToAdd.push({
+          from,to,
+          label:Array.from(labelSet).join(","),
+          arrows:"to",
+          color:{color:"#666666",highlight:"#007acc"},
+          font:{color:"#333333",align:"top"},
+          selfReference:{size:30,angle:Math.PI/2}
+        });
+      }
+      visEdges.add(edgesToAdd);
+
+      const data={nodes:visNodes,edges:visEdges};
+      const options={
+        layout:{hierarchical:{enabled:true,direction:"LR",sortMethod:"directed",levelSeparation:130,nodeSpacing:80}},
+        physics:{enabled:false},
+        interaction:{hover:true,zoomView:true,dragView:true},
+        nodes:{borderWidth:1,size:18},
+        edges:{smooth:{type:"cubicBezier"}}
+      };
+      visNetwork=new vis.Network(container,data,options);
+      visNetwork.selectNodes([automaton.startState]);
+      visNetwork.fit({animation:false});
+    }
+
+    function highlightStates(states){
+      if(!visNetwork) return;
+      visNetwork.unselectAll();
+      const arr=Array.from(states||[]);
+      if(arr.length>0) visNetwork.selectNodes(arr);
+    }
+
+    buildBtn.addEventListener("click",()=>{
+      const automaton=buildAutomatonFromInputs();
+      currentAutomaton=automaton;
+      if(!automaton) return;
+      buildVisGraph(automaton);
+    });
+
+    clearBtn.addEventListener("click",()=>{
+      statesInput.value=""; alphabetInput.value="";
+      startStateInput.value=""; finalStatesInput.value="";
+      transitionInput.value=""; inputString.value="";
+      clearLog();
+      if(visNodes) visNodes.clear();
+      if(visEdges) visEdges.clear();
+      currentAutomaton=null; stepHistory=[]; stepIndex=0; stepAccepted=false;
+    });
+
+    runBtn.addEventListener("click",()=>{
+      if(!currentAutomaton){
+        const automaton=buildAutomatonFromInputs();
+        if(!automaton) return;
+        currentAutomaton=automaton;
+        buildVisGraph(automaton);
+      }
+      clearLog();
+      const str=inputString.value||"";
+      const {accepted,logs,history}=currentAutomaton.simulate(str,currentIsNFA);
+      logs.forEach(l=>logLine(l));
+      logLine("", "info");
+      logLine(`Result: ${accepted?"ACCEPTED":"REJECTED"}`,accepted?"success":"error");
+      if(history.length>0) highlightStates(history[history.length-1].nextStates);
+    });
+
+    stepBtn.addEventListener("click",()=>{
+      if(!currentAutomaton){
+        const automaton=buildAutomatonFromInputs();
+        if(!automaton) return;
+        currentAutomaton=automaton;
+        buildVisGraph(automaton);
+      }
+      clearLog();
+      const str=inputString.value||"";
+      const res=currentAutomaton.simulate(str,currentIsNFA);
+      stepAccepted=res.accepted;
+      stepHistory=res.history;
+      stepIndex=0;
+      logLine("Step-through started. Click 'Next Step' to advance.");
+      if(stepHistory.length>0) highlightStates(stepHistory[0].currentStates);
+    });
+
+    nextStepBtn.addEventListener("click",()=>{
+      if(!stepHistory||stepHistory.length===0){
+        logLine("No active step-through session. Click 'Step-through' first.","warning");
+        return;
+      }
+      if(stepIndex>=stepHistory.length){
+        logLine(`End of simulation. Result: ${stepAccepted?"ACCEPTED":"REJECTED"}.`,stepAccepted?"success":"error");
+        return;
+      }
+      const info=stepHistory[stepIndex];
+      const step=info.step;
+      const sym=info.symbol;
+      const cur=Array.from(info.currentStates).sort();
+      const nxt=Array.from(info.nextStates).sort();
+      if(step===0) logLine(`Step 0: start states = {${cur.join(", ")}}`);
+      else logLine(`Step ${step}: on '${sym??""}' from {${cur.join(", ")}} to {${nxt.join(", ")}}`);
+      highlightStates(info.nextStates);
+      stepIndex++;
+    });
+
+    resetStepBtn.addEventListener("click",()=>{
+      if(!stepHistory||stepHistory.length===0){
+        logLine("No step-through history to reset.","warning");
+        return;
+      }
+      stepIndex=0;
+      clearLog();
+      logLine("Step-through reset. Click 'Next Step' to replay steps.");
+      highlightStates(stepHistory[0].currentStates);
+    });
+  </script>
+</body>
+</html>
